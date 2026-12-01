@@ -1,0 +1,5 @@
+__pycache__/
+# Messdaten (lage_viewer.py, fdr.py download) gehören nicht ins Repo
+*.csv
+# abgelöst durch flugschreiber/
+lage_logger/

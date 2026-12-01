@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flugschreiber</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#1b64be">
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f4f5f7; --surface-1: #ffffff; --border: #e2e4e8;
+    --text-primary: #191919; --text-secondary: #666666; --grid: #ececec;
+    --accent: #1b64be; --accent-text: #ffffff;
+    --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+    --marker: #191919;
+    --good: #0a7d22; --critical: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-0: #101010; --surface-1: #191919; --border: #2c2c2c;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626;
+      --accent: #338ced; --accent-text: #0b0b0b;
+      --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+      --marker: #efefef;
+      --good: #0aac23; --critical: #eb6263;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--surface-0); color: var(--text-primary); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--surface-1); border-bottom: 1px solid var(--border);
+           padding: 10px 14px calc(0px) 14px; }
+  .bar { display: flex; align-items: center; gap: 10px; }
+  h1 { font-size: 18px; margin: 0; flex: 1; }
+  button { font: inherit; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+           border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  .chip { font-size: 13px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-secondary); }
+  .dot.on { background: var(--good); }
+  .dot.armed { background: var(--critical); }
+  nav { display: flex; gap: 4px; margin-top: 8px; }
+  nav button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+               color: var(--text-secondary); padding: 8px 10px; }
+  nav button.active { color: var(--text-primary); border-bottom-color: var(--accent); }
+  main { padding: 14px; max-width: 900px; margin: 0 auto; }
+  section[hidden] { display: none; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+  .stat .k { font-size: 12px; color: var(--text-secondary); }
+  .stat .v { font-size: 20px; font-variant-numeric: tabular-nums; }
+  #horizon { width: 100%; max-width: 320px; aspect-ratio: 1; display: block; margin: 0 auto; border-radius: 12px; }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+  .item .main { flex: 1; min-width: 0; }
+  .item .sub { font-size: 13px; color: var(--text-secondary); }
+  .muted { color: var(--text-secondary); font-size: 13px; }
+  progress { width: 100%; height: 6px; }
+  #log { font: 12px/1.4 ui-monospace, monospace; color: var(--text-secondary); max-height: 140px; overflow: auto; white-space: pre-wrap; }
+  /* Diagramme */
+  .chart { position: relative; margin-bottom: 18px; }
+  .chart .head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .chart .title { font-weight: 600; font-size: 14px; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--text-secondary); }
+  .legend span::before { content: ""; display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--c);
+                         vertical-align: middle; margin-right: 5px; }
+  .legend span.dash::before { border-top-style: dashed; }
+  .chart canvas { width: 100%; height: 190px; display: block; touch-action: pan-y; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: 8px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15);
+         font-variant-numeric: tabular-nums; white-space: nowrap; z-index: 2; }
+  .tip i { display: inline-block; width: 10px; height: 2px; background: var(--c); vertical-align: middle; margin-right: 5px; }
+  .range { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font-size: 13px; }
+  .range input { width: 100%; }
+  dialog { border: none; border-radius: 12px; background: var(--surface-1); color: var(--text-primary); }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Flugschreiber</h1>
+    <span class="chip"><span class="dot" id="connDot"></span><span id="connText">getrennt</span></span>
+    <button class="primary" id="btnConnect">Verbinden</button>
+  </div>
+  <nav>
+    <button data-tab="live" class="active">Live</button>
+    <button data-tab="device">Am Schreiber</button>
+    <button data-tab="phone">Auf dem Handy</button>
+  </nav>
+</header>
+
+<main>
+  <section id="tab-live">
+    <div class="card">
+      <canvas id="horizon" width="320" height="320" aria-label="Künstlicher Horizont"></canvas>
+      <div class="stats" style="margin-top:12px">
+        <div class="stat"><div class="k">Rollwinkel φ</div><div class="v" id="vRoll">–</div></div>
+        <div class="stat"><div class="k">Nickwinkel θ</div><div class="v" id="vPitch">–</div></div>
+        <div class="stat"><div class="k">|a|</div><div class="v" id="vAcc">–</div></div>
+        <div class="stat"><div class="k">Zustand</div><div class="v" id="vState">–</div></div>
+      </div>
+    </div>
+    <div class="card"><div id="liveChart"></div></div>
+    <div class="card">
+      <h2>Bedienung</h2>
+      <div class="row">
+        <button id="btnArm" disabled>Aufzeichnung starten</button>
+        <button id="btnLevel" disabled>Einbaulage kalibrieren</button>
+        <button id="btnClearCal" disabled>Einbaulage löschen</button>
+      </div>
+      <p class="muted">Einbaulage: Flugzeug waagerecht und ruhig hinstellen, dann kalibrieren.
+        Achsen nach DIN 9300: x vorn, y rechts, z unten.</p>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <section id="tab-device" hidden>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <button id="btnList" disabled>Liste laden</button>
+        <button id="btnLoadAll" disabled>Alle neuen laden</button>
+        <button id="btnEraseAll" disabled>Alle am Schreiber löschen</button>
+      </div>
+      <div id="devInfo" class="muted"></div>
+      <progress id="dlProgress" value="0" max="1" hidden></progress>
+      <div class="list" id="devList"></div>
+    </div>
+  </section>
+
+  <section id="tab-phone" hidden>
+    <div class="card">
+      <div class="list" id="phoneList"></div>
+    </div>
+  </section>
+
+  <section id="tab-detail" hidden>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <button id="btnBack">← Zurück</button>
+        <button class="primary" id="btnShare">Teilen</button>
+        <button id="btnCsv">CSV speichern</button>
+        <button id="btnDelLocal">Löschen</button>
+      </div>
+      <div class="stats" id="detailStats"></div>
+    </div>
+    <div class="card">
+      <div class="range">
+        <label for="rFrom">von</label><input type="range" id="rFrom" min="0" max="1000" value="0">
+        <label for="rTo">bis</label><input type="range" id="rTo" min="0" max="1000" value="1000">
+      </div>
+      <div style="margin-top:12px" id="detailCharts"></div>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
