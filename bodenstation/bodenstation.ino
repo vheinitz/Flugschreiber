@@ -15,16 +15,25 @@
 //
 // OLED: SSD1306 72x40 an I2C 0x3C, SDA=GPIO5, SCL=GPIO6. Der Controller hat
 // einen 128x64-Puffer, das Panel zeigt davon den Ausschnitt ab (OX, OY).
+//
+// Zwei Watchdogs (2026-12-01, nach einmal "kein FDR" am Handy, das erst
+// Ab-/Anstecken behob; Ursache nicht geklärt):
+//   - Task-Watchdog: hängt loop() länger als WDT_S, Neustart des Chips.
+//   - Funk-Watchdog: RADIO_SILENCE_MS lang kein ESP-NOW-Frame, ESP-NOW und
+//     WLAN neu starten. Der Flugschreiber sendet jede Sekunde einen
+//     HEARTBEAT; ist er aus, startet der Funk eben alle 10 s neu (harmlos).
 
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
+#include <esp_task_wdt.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
 const int WIFI_CHANNEL = 1;
 const uint8_t BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+const uint32_t WDT_S = 5, RADIO_SILENCE_MS = 10000;
 const int OLED_SDA = 5, OLED_SCL = 6, OX = 28, OY = 24, OW = 72, OH = 40;
 
 struct RxFrame { uint8_t mac[6]; int8_t rssi; uint8_t len; uint8_t data[250]; };
@@ -32,6 +41,7 @@ QueueHandle_t rxQueue;
 uint8_t fdrMac[6];
 bool fdrKnown = false;
 volatile bool sendDone = true;
+uint32_t lastRx = 0;   // millis() des letzten ESP-NOW-Frames (Funk-Watchdog)
 
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 bool oledOk = false;
@@ -105,6 +115,25 @@ void drawOled() {
   oled.display();
 }
 
+void radioStart() {
+  WiFi.mode(WIFI_STA);
+  esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
+  esp_now_init();
+  esp_now_register_recv_cb(onRecv);
+  esp_now_register_send_cb(onSent);
+  sendDone = true;
+  lastRx = millis();
+}
+
+// Peers gehen bei esp_now_deinit verloren; send() trägt sie bei Bedarf neu ein.
+void radioRestart() {
+  esp_now_deinit();
+  WiFi.mode(WIFI_OFF);
+  delay(50);
+  radioStart();
+  Serial.println("# Funk-Watchdog: ESP-NOW neu gestartet");
+}
+
 void setup() {
   // Größerer Puffer (vor begin!): ein Log-Download kommt als Paketschwall.
   Serial.setTxBufferSize(4096);
@@ -116,20 +145,22 @@ void setup() {
   Serial.setTxTimeoutMs(2);
   Wire.begin(OLED_SDA, OLED_SCL, 400000);
   oledOk = oled.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-  WiFi.mode(WIFI_STA);
-  esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
   rxQueue = xQueueCreate(32, sizeof(RxFrame));
-  esp_now_init();
-  esp_now_register_recv_cb(onRecv);
-  esp_now_register_send_cb(onSent);
+  radioStart();
+  // Der Arduino-Core richtet den Task-Watchdog schon ein, nur ohne loop().
+  esp_task_wdt_config_t wdt = { .timeout_ms = WDT_S * 1000, .idle_core_mask = 0, .trigger_panic = true };
+  esp_task_wdt_reconfigure(&wdt);
+  esp_task_wdt_add(NULL);
   Serial.printf("# Bodenstation bereit, MAC %s, Kanal %d, OLED %s\n",
                 WiFi.macAddress().c_str(), WIFI_CHANNEL, oledOk ? "ok" : "fehlt");
 }
 
 void loop() {
   static const char *hx = "0123456789abcdef";
+  esp_task_wdt_reset();
   RxFrame f;
   while (xQueueReceive(rxQueue, &f, 0) == pdTRUE) {
+    lastRx = millis();
     if (!fdrKnown || memcmp(fdrMac, f.mac, 6)) {
       memcpy(fdrMac, f.mac, 6);
       fdrKnown = true;
@@ -159,6 +190,8 @@ void loop() {
     }
     if (len) send(fdrKnown ? fdrMac : BCAST, buf, len);
   }
+
+  if (millis() - lastRx > RADIO_SILENCE_MS) radioRestart();
 
   // Display-Update blockiert ~25 ms (I2C); während eines Downloads aussetzen,
   // sonst läuft die Empfangswarteschlange über.
