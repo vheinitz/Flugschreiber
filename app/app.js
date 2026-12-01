@@ -7,9 +7,12 @@ const css = name => getComputedStyle(document.documentElement).getPropertyValue(
 
 // ---------------------------------------------------------------- Transport
 // Bodenstation bzw. Flugschreiber melden sich als USB-CDC (Espressif 0x303a).
-// Chrome am PC hat Web Serial; Chrome auf Android nicht immer, dort WebUSB
-// mit selbst gesprochenem CDC-ACM.
+// Chrome am PC nimmt Web Serial. Auf Android immer WebUSB mit selbst
+// gesprochenem CDC-ACM: Chrome 158 (Android 13, Redmi Note 11S) hat zwar
+// navigator.serial, dessen Auswahl zeigt den ESP32-C3 am OTG aber nicht an
+// ("keine kompatiblen Geräte gefunden"), obwohl Android ihn als Host sieht.
 const VENDOR = 0x303a;
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
 
 async function openWebSerial(onLine) {
   const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: VENDOR }] });
@@ -361,8 +364,8 @@ $('btnConnect').onclick = async () => {
   if (transport) { const t = transport; transport = null; await t.close(); lastHb = null; updateConn(); return; }
   try {
     const onLine = l => client.handleLine(l);
-    if ('serial' in navigator) transport = await openWebSerial(onLine);
-    else if ('usb' in navigator) transport = await openWebUsb(onLine);
+    if ('usb' in navigator && (IS_ANDROID || !('serial' in navigator))) transport = await openWebUsb(onLine);
+    else if ('serial' in navigator) transport = await openWebSerial(onLine);
     else throw new Error('Dieser Browser kann kein USB (Chrome verwenden)');
     logMsg(`verbunden über ${transport.kind}`);
   } catch (e) { if (e.name !== 'NotFoundError') logMsg('Fehler: ' + e.message); transport = null; }
